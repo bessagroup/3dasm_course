@@ -59,13 +59,15 @@ def _check_task(task):
         raise ValueError(f"task name {task!r}: use only letters, digits and underscores (it becomes a folder name).")
 
 
-def _instruction_files(task_folder):
-    """Every instructions file an agent in `task_folder` would load: in its folder and above, and the personal one."""
+def _instruction_files(task_folder, personal=False):
+    """Every instructions file an agent in `task_folder` loads: in its folder and above. The personal one
+    (~/.claude/CLAUDE.md) is not loaded (the agent runs with --setting-sources project,local), so the same notebook
+    gives the same agent on every computer; `personal=True` adds it, only to recognize runs stored before that."""
     found = []
     for d in [task_folder.resolve(), *task_folder.resolve().parents]:
         found += [d / name for name in ("CLAUDE.md", "AGENTS.md") if (d / name).exists()]
-    personal = Path.home() / ".claude" / "CLAUDE.md"
-    return found + ([personal] if personal.exists() else [])
+    mine = Path.home() / ".claude" / "CLAUDE.md"
+    return found + ([mine] if personal and mine.exists() else [])
 
 
 def _warn_outside(files):
@@ -95,14 +97,19 @@ def run_agent(task, prompt):
     folder = task_folder(task)
     instructions = _instruction_files(folder)
     _warn_outside(instructions)
-    fingerprint = hashlib.sha256("\n".join(
-        [HELPER_VERSION, TOOLS, _model, prompt.strip()]
-        + [f"{f.name}\n{f.read_text()}" for f in instructions]).encode()).hexdigest()[:16]
+    def _fingerprint(files):
+        return hashlib.sha256("\n".join([HELPER_VERSION, TOOLS, _model, prompt.strip()]
+                                        + [f"{f.name}\n{f.read_text()}" for f in files]).encode()).hexdigest()[:16]
+    fingerprint = _fingerprint(instructions)
+    # Runs stored before 2026-12-03 also fingerprinted the personal instructions file of the computer that ran them.
+    older = _fingerprint(_instruction_files(folder, personal=True))
 
     stamp = folder / STAMP
     if stamp.exists():
         done = json.loads(stamp.read_text())
-        if done.get("fingerprint") == fingerprint:
+        if done.get("fingerprint") in (fingerprint, older):
+            if done["fingerprint"] != fingerprint:   # an older run: store the fingerprint that every computer computes
+                stamp.write_text(json.dumps({**done, "fingerprint": fingerprint}, indent=1))
             print(f"[{task}] skipped: this prompt already ran ({done['wall_s']:.0f} s, model {done['model']} "
                   f"({done.get('model_id')})). "
                   f"To run it again from scratch, delete the folder {folder}.")
@@ -120,8 +127,10 @@ def run_agent(task, prompt):
     folder.mkdir(parents=True, exist_ok=True)
     # Only these tools exist for the agent (no web, no sub-agents), and no skills or connectors installed on this
     # machine: what the agent can do must not depend on whose computer runs the notebook.
+    # No personal settings or instructions (~/.claude): only those of the project, the same on every computer.
     cmd = [claude, "-p", prompt.strip(), "--model", _model, "--output-format", "stream-json", "--verbose",
-           "--tools", TOOLS, "--allowedTools", TOOLS, "--disable-slash-commands", "--strict-mcp-config"]
+           "--tools", TOOLS, "--allowedTools", TOOLS, "--disable-slash-commands", "--strict-mcp-config",
+           "--setting-sources", "project,local"]
     # The agent runs `python`: make it the same Python as this notebook, so it has the same packages.
     # Claude Code's automatic memory is switched off: an agent that remembers your other sessions would not be
     # reproducible by anyone else (and would know things your prompt did not tell it).

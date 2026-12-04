@@ -23,6 +23,7 @@ The list grows with the course. Each lecture notebook ends with a notes cell, "F
 - **Predictions come from the posterior predictive distribution (PPD)**, which integrates the unknowns out against the posterior. Its variance has the noise of the data (aleatoric uncertainty) plus the uncertainty about the unknowns (epistemic uncertainty), which shrinks as $1/N$. (L5, L6, L7)
 - **The prior matters with few data points, and fades away with many.** (L7)
 - **A point estimate (MLE, MAP, posterior mean) replaces the posterior by a Dirac delta**: its plug-in PPD drops the epistemic uncertainty, and is overconfident with few data. MLE is MAP with a Uniform prior. (L8)
+- **When the posterior has no closed form, sample it**: the PPD becomes an average over samples. Random-walk Metropolis, the simplest sampler, proposes a random step and accepts it with probability min(1, posterior ratio), so only ratios are needed (the normalization cancels); it is the twin of the simplest zeroth-order optimizer, and the gradient-based samplers are the twins of gradient descent (SGLD), momentum (Hamiltonian Monte Carlo) and RMSprop (pSGLD). (L32)
 - **Credible, confidence and prediction intervals** answer different questions. (L3, L6, L7, L15)
 - **Bayesian model selection applies Bayes' rule level by level**: the parameters $\mathbf{z}$, then the hyperparameters $\boldsymbol{\theta}$, then the model structures $\mathcal{M}_i$; the marginal likelihood of one level is the likelihood of the next. (L17)
 - **The marginal likelihood balances data fit and complexity**: its logarithm is a data-fit term plus a complexity penalty, so Occam's razor comes out of the probability calculus, without a penalty added by hand. (L17)
@@ -95,9 +96,9 @@ The list grows with the course. Each lecture notebook ends with a notes cell, "F
 - **Gradient descent is as slow as the problem is badly scaled**: its step size must suit the steepest direction, so it crawls along the flattest one, and its iterations grow with the condition number of the Hessian ($\kappa = \lambda_{\max}/\lambda_{\min}$). Standardize the inputs first; L-BFGS, momentum and Adam reduce what remains. (L27)
 - **Get gradients by automatic differentiation when you have the code of the function**: exact up to rounding, for a small multiple of the cost of one evaluation (reverse mode, whatever the number of parameters). Finite differences cost $D_x + 1$ evaluations per gradient and keep about half the digits (fewer in single precision); keep them for black boxes such as a simulation. (L28)
 - **Choose the optimizer by the dimension, the noise and the landscape**: with many parameters use the gradient (L-BFGS when the evaluations are exact, Adam when they are noisy); Newton only for few parameters, since a Hessian costs $D$ gradients and $D^2$ memory; line searches (L-BFGS, Newton) fail with noisy values, and finite differences amplify the noise. Keep gradient-free optimizers (CMA-ES, Nelder-Mead) for black boxes, noisy values and many local minima in few dimensions. (L28)
-- **Train a neural network on held-out data and over several seeds**: with few points, a large network interpolates them and the seed decides the function in between. Choose the size, the learning rate, the weight decay and the number of epochs on validation data: stop early at the epoch with the lowest validation loss, and search all of them together with cross-validation (for example with Optuna), keeping the test set for the end. Report the spread over seeds. (L30)
+- **Train a neural network on held-out data and over several seeds**: with few points, a large network interpolates them and the seed decides the function in between. Choose the size, the learning rate, the weight decay and the number of epochs on validation data: stop early at the epoch with the lowest validation loss, and search all of them together with cross-validation (for example with Optuna), keeping the test set for the end. Report the spread over seeds. (L31)
 - **Pair a deep network's activation with its initialization**: ReLU with He initialization, or the gradient vanishes before it reaches the first layers. (L31)
-- **A network's plug-in PPD has no epistemic uncertainty**: an ensemble over seeds adds an approximate one, but only as large as the members' disagreement, which can be too small away from the data. With few points in few dimensions, compare with a Gaussian process. (L31)
+- **A network's plug-in PPD has no epistemic uncertainty**: an ensemble adds an approximate one, but only as large as the members' disagreement. Seeds alone can agree even far from the data: make the members diverse (resampled data, different configurations, anchors drawn from a prior) without making them worse, and judge the band by both its width and how often it contains the truth. Every hyperparameter of the members (epochs, weight decay, optimizer, architecture, initialization) changes the ensemble; averaging cancels overfitting only if the members overfit differently (bootstrap resamples, as in random forests). With few points in few dimensions, compare with a Gaussian process. (L32)
 
 ### 5. Validate and select
 
@@ -116,6 +117,8 @@ The list grows with the course. Each lecture notebook ends with a notes cell, "F
 
 - **Disentangling the aleatoric and epistemic uncertainties is difficult but possible**. (L8, L12, L13)
 - **The Bayesian PPD is useful for data scarce cases and when you need to estimate the epistemic uncertainty**: a point estimate misses the epistemic uncertainty (we don't know what we don't know). (L8)
+- **Check that a sampler has converged before trusting its samples**: run several chains from different seeds, drop a burn-in, and compare them (trace plots of the log posterior and of a prediction, $\hat{R}$ close to 1). Converged chains still reflect the prior: a Bayesian network's band is only as good as its prior. A fast approximate sampler (SGLD with a fixed step) can be checked against a slow exact one (random-walk Metropolis) on a small problem. (L32)
+- **When the noise changes with the input, model it and keep the two uncertainties apart**: a variance network for the noise and a Bayesian mean network for the epistemic part, trained alternately (VeBNN); judge the result with metrics that see the noise (test log-likelihood, Wasserstein distance), and compare over several seeds, since one run of a sampler is noisy. (L32)
 - **Know whether your band includes the noise**: a credible interval for $\mu_{y|z}(\mathbf{x}^*)$ excludes it, a posterior predictive interval for $y^*$ includes it, and only the latter should contain 95% of new measurements. In scikit-learn, noise given through `alpha` is excluded from the predicted standard deviation, and noise learned with a White kernel is included. (L15)
 - **Check the uncertainty locally, not only on average**: a single noise level can be right on average and wrong everywhere, too wide where the data are clean and too narrow where they are noisy. (L13)
 - **A residual at a training point underestimates the noise there**, by the epistemic variance at that point: the model was fitted to that point's own noise. (L11, L13)
@@ -305,9 +308,13 @@ The list grows with the course. Each lecture notebook ends with a notes cell, "F
     - A neural network is a regression or classification model whose basis functions are learned *(concept: Models)*
 - **Lecture 30**
     - A neural network is the same Bayesian model as always *(concept: Models)*
-    - Train a neural network on held-out data and over several seeds *(practice: Fit the model)*
 - **Lecture 31**
+    - Train a neural network on held-out data and over several seeds *(practice: Fit the model)*
     - Pair a deep network's activation with its initialization *(practice: Fit the model)*
+- **Lecture 32**
+    - When the posterior has no closed form, sample it *(concept: Bayesian inference)*
     - A network's plug-in PPD has no epistemic uncertainty *(practice: Fit the model)*
+    - Check that a sampler has converged before trusting its samples *(practice: Quantify the uncertainty)*
+    - When the noise changes with the input, model it and keep the two uncertainties apart *(practice: Quantify the uncertainty)*
 
 <!-- END INDEX -->
